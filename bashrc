@@ -183,6 +183,7 @@ alias ssh-voltaik-check='ssh -t ploi@voltaik-check.voltaik-kvs.de "cd voltaik-ch
 alias ssh-vpn='ssh root@49.13.146.83'
 alias ssh-friesenwerk='ssh -t ploi@kvs.friesen-maschine.de "cd kvs.friesen-maschine.de; bash"'
 alias ssh-friesen-werk-de='ssh -t ploi@friesen-werk.de "cd friesen-werk.de; bash"'
+alias ssh-friesen-kundenportal='ssh -t ploi@kundenportal.friesen-werk.de "cd kundenportal.friesen-werk.de; bash"'
 
 alias sshfs-iba='sshfs forge@ibaenergie.pro-ebs.de:ibaenergie.pro-ebs.de/current/ /home/nils/Share/Kvs/ && cd /home/nils/Share/Kvs/'
 alias sshfs-iba-gas='sshfs forge@ibaenergie-gas.pro-ebs.de:ibaenergie-gas.pro-ebs.de/current/ /home/nils/Share/Kvs/ && cd /home/nils/Share/Kvs/'
