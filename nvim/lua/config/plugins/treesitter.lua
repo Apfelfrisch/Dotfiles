@@ -13,6 +13,7 @@ return {
       require('nvim-treesitter').install {
         'arduino',
         'bash',
+        'blade',
         'css',
         'diff',
         'dockerfile',
@@ -32,6 +33,7 @@ return {
         'markdown',
         'passwd',
         'php',
+        'php_only',
         'phpdoc',
         'python',
         'regex',
