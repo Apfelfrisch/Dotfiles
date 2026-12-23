@@ -1,8 +1,5 @@
 import argparse
 import json
-import shutil
-import subprocess
-import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -10,23 +7,11 @@ from pathlib import Path
 import budgets
 import config
 import forecast
+from files import recalculate, save_all
+from margin_report import MarginReport, newest_report
 from months import add_months, key, month
 from purchases import esforin_rows, verbund_rows
 from stromeinkauf import Stromeinkauf
-
-
-def recalculate(path):
-    scripts = sorted(Path.home().glob(config.RECALC_GLOB))
-    if not scripts:
-        raise SystemExit("recalc.py des xlsx-Skills nicht gefunden")
-    run = subprocess.run([sys.executable, scripts[-1], path, "90"], capture_output=True, text=True)
-    report = json.loads(run.stdout)
-    if report.get("status") != "success":
-        raise SystemExit(f"{path.name}: Neuberechnung fehlgeschlagen: {report}")
-
-
-def is_open(path):
-    return (path.parent / f".~lock.{path.name}#").exists()
 
 
 def forecast_window(today):
@@ -48,15 +33,15 @@ def update_workbook(folder, work, data, today, allow_duplicates):
         raise SystemExit(f"Übersicht beginnt später als diese Käufe: {', '.join(earlier)}")
     last = max([window[-1]] + [row[0] for row in added])
     book.ensure_months(last)
-    report = forecast.newest_report(folder)
+    report = MarginReport(newest_report(folder))
     consumption, reused = forecast.consumption_for(window, report)
-    print(f"{report.name}: {forecast.repeated_rows(report)} doppelte Zeilen nur einmal gezählt")
+    print(f"{report.path.name}: {report.repeated} doppelte Zeilen nur einmal gezählt")
     changes = book.set_forecast(consumption, {m: forecast.estimate_ct_kwh(m, prices[m]) for m in window})
-    report_date = datetime.fromtimestamp(report.stat().st_mtime)
+    report_date = datetime.fromtimestamp(report.path.stat().st_mtime)
     book.set_sources(
         f"Quelle Schätzung: {data['price_source']} (abgerufen {data['price_date']}); "
         f"Peak-Verhältnis: {config.PEAK_BASE_RATIO_SOURCE}",
-        f"Quelle Verbrauch: {report.name} ({report_date:%d.%m.%Y}), ohne dynamische Tarife",
+        f"Quelle Verbrauch: {report.path.name} ({report_date:%d.%m.%Y}), ohne dynamische Tarife",
     )
     target = work / config.WORKBOOK
     book.save(target)
@@ -64,10 +49,10 @@ def update_workbook(folder, work, data, today, allow_duplicates):
     return target, added, changes, reused
 
 
-def update_budgets(folder, work, prices, as_of):
+def update_budgets(folder, work, prices, consumption, as_of):
     for path, year in budgets.related_budgets(folder, prices):
         target = work / path.name
-        covered = budgets.copy_prices(path, target, year, prices, as_of)
+        covered = budgets.copy_values(path, target, year, prices, consumption, as_of)
         recalculate(target)
         yield path, target, covered
 
@@ -102,7 +87,9 @@ def main():
         after = budgets.average_prices(target)
         print_report(added, changes, reused, before, after)
         files = [(source, target)]
-        for path, new, covered in update_budgets(args.folder, work, after, f"{args.today:%d.%m.%Y}"):
+        for path, new, covered in update_budgets(
+            args.folder, work, after, budgets.expected_consumption(target), f"{args.today:%d.%m.%Y}"
+        ):
             originals[path] = path.read_bytes()
             old_cost, old_result = budgets.result(path)
             new_cost, new_result = budgets.result(new)
@@ -111,19 +98,7 @@ def main():
         if not args.write:
             print("Probelauf, nichts gespeichert")
             return
-        blocked = [path.name for path, _ in files if is_open(path)]
-        if blocked:
-            raise SystemExit(f"Nichts gespeichert, noch geöffnet: {', '.join(blocked)}")
-        changed = [path.name for path, content in originals.items() if path.read_bytes() != content]
-        if changed:
-            raise SystemExit(f"Nichts gespeichert, währenddessen geändert: {', '.join(changed)}")
-        backup = config.BACKUP_DIR / f"{datetime.now():%Y%m%d-%H%M%S}"
-        backup.mkdir(parents=True)
-        for path, new in files:
-            shutil.copy2(path, backup / path.name)
-        for path, new in files:
-            shutil.copyfile(new, path)
-        print(f"Gespeichert: {', '.join(path.name for path, _ in files)}\nSicherung: {backup}")
+        save_all(files, originals)
 
 
 if __name__ == "__main__":

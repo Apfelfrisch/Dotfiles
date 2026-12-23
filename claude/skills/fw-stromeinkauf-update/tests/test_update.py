@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 import forecast
+import margin_report
 from mailbox_scan import esforin_purchases, parse_invoice
 from months import add_months, base_hours, peak_hours
 from purchases import esforin_rows, verbund_rows
@@ -61,14 +62,25 @@ class PurchaseTest(unittest.TestCase):
 
 class ForecastTest(unittest.TestCase):
     def test_shares_sum_to_one_for_partial_year(self):
-        shares = forecast.monthly_shares(datetime(2027, 8, 12), datetime(2027, 12, 31))
+        shares = margin_report.monthly_shares(datetime(2027, 8, 12), datetime(2027, 12, 31))
         self.assertAlmostEqual(sum(shares.values()), 1)
         self.assertEqual(min(shares), datetime(2027, 8, 1))
 
     def test_repeated_rows_count_once(self):
-        row = {"MaLo": "1", "Von": "01.01.2027", "Bis": "31.12.2027", "Verbrauch": "1867,000"}
-        other_period = dict(row, Von="01.10.2027")
-        self.assertEqual(len(forecast.without_repeats([row, dict(row), other_period])), 2)
+        row = {"MaLo": "1", "Von": "01.01.2027", "Bis": "31.12.2027", "Verbrauch": "1867,000", "Lief Grundpreis": "67,020"}
+        repeat, other_period = dict(row, **{"Lief Grundpreis": "0,000"}), dict(row, Von="01.10.2027")
+        kept = margin_report.without_repeats([row, repeat, other_period])
+        self.assertEqual([r["Lief Grundpreis"] for r in kept], ["67,020", "67,020"])
+
+    def test_equal_day_and_night_rows_both_count(self):
+        row = {"MaLo": "1", "Von": "a", "Bis": "b", "Verbrauch": "50,000", "Lief Grundpreis": "0,000"}
+        rows = [dict(row, **{"Zählwerk": meter}) for meter in ("HT", "NT")]
+        self.assertEqual(len(margin_report.without_repeats(rows)), 2)
+
+    def test_active_customers_in_month(self):
+        row = {"MaLo": "1", "Von": "01.03.2027", "Bis": "31.12.2027"}
+        active = [margin_report.active_customers([row, dict(row)], datetime(2027, m, 1)) for m in (2, 3)]
+        self.assertEqual(active, [0, 1])
 
     def test_estimate(self):
         self.assertAlmostEqual(forecast.estimate_ct_kwh(datetime(2027, 1, 1), 186.09), 20.1302)
